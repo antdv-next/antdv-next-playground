@@ -42,6 +42,8 @@ Pro and X are **off by default** — their dependencies are not imported into th
 - `?pro=1&x=1` — enable both
 - `0` / `false` / `no` / `off` explicitly disable (e.g. `?x=0`)
 
+X support covers the independently released subpackages as well: `@antdv-next/x-sdk` (root and its public subpaths such as `x-chat`, `x-stream`, `x-request`, `x-conversations` and `chat-providers`), `@antdv-next/x-pro`, `@antdv-next/x-markdown` and `@antdv-next/x-card`. Their versions are resolved from npm `latest`; `x-markdown`'s runtime dependencies (`marked`, `dompurify`, `katex`) follow the resolved `x-markdown` version. They are not tied to the X version selector.
+
 The parameters are preserved across reloads. Once a feature is toggled in the UI, the choice is saved into the shareable URL and takes precedence over the parameter.
 
 ### Antdv Next >= 1.0.4
@@ -54,7 +56,7 @@ Reason: npm packages for versions 1.0.0 ~ 1.0.3 do not include `dist/antd.esm.js
 
 The sandbox resolves the dependency graph through a layered import map (`genImportMap` in `src/utils/dependency.ts`), so that internal import changes inside dependencies (e.g. `@v-c/picker@1.5.0` switching dayjs plugin imports to a `.js` suffix) no longer break the preview:
 
-- **Tier 1 — raw dist (CDN-switchable)**: `vue`, `antdv-next` core entries, `@antdv-next/icons` (single-file bundle on purpose — an exports-map entry would request 852 icon files). These hold the singletons (vue runtime, config-provider/theme context) that user code, Pro and X must share.
+- **Tier 1 — raw dist (CDN-switchable)**: `vue`, `antdv-next` core entries (including the `locale/en_US`, `locale/zh_CN` and `locale/index` subpaths used by X-Pro), `@antdv-next/icons` (single-file bundle on purpose — an exports-map entry would request 852 icon files). These hold the singletons (vue runtime, config-provider/theme context) that user code, Pro and X must share.
 - **Tier 2 — esm.sh + `?external=`**: `@v-c/*`, `@antdv-next/cssinjs`, `@vueuse/*`. Each package gets exact keys for its root and public/deep subpaths; the `external` list (all shared singletons + all Tier 2 roots + all leaf packages) keeps those imports bare so the import map stays the single source of module identity. Tier 2 can **not** use trailing-slash prefix keys: prefix mapping is a plain string substitution and cannot append `?external=`, and a build without `external` bundles its own copy of vue. Two caveats learned the hard way: a package is always removed from its own `external` list (otherwise esm.sh rewrites its internal relative imports to self-referencing bare specifiers that no import-map key covers), and extensionless subpath keys get a `.js` alias against spelling drift.
 - **Tier 3 — esm.sh prefix (leaf packages)**: stateless leaves (`es-toolkit`, `stylis`, etc.) get a root key plus a trailing-slash prefix key, so any subpath spelling resolves at request time. Exceptions: `dayjs` core and the CJS packages `@ant-design/colors` / `@ant-design/fast-color` use the CDN-switchable `+esm` transform (esm.sh's CJS named-export detection drops exports for them); `dayjs/plugin/` and `dayjs/locale/` use esm.sh prefixes (plugin builds are self-contained — they receive the dayjs instance via `extend`, so no singleton concern).
 

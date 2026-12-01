@@ -332,9 +332,21 @@ export const resolveAntdvDeps = async (antdvVersion: string) => {
 }
 
 /**
+ * X 生态里独立发版的子包。它们不是 @antdv-next/x 的依赖,不随 X 版本选择器
+ * 走,但也不应该手写死版本:统一按 npm latest 解析,失败时回退到这里的快照。
+ */
+const X_SUBPACKAGE_FALLBACKS = {
+  '@antdv-next/x-sdk': '0.0.5',
+  '@antdv-next/x-pro': '0.0.2',
+  '@antdv-next/x-markdown': '0.3.1',
+  '@antdv-next/x-card': '0.0.1',
+} as const
+
+/**
  * 解析 @antdv-next/x 指定版本的直接依赖(mermaid / prosemirror-* / shiki),
  * 并从 shiki 版本推导 @shikijs/themes、@shikijs/langs 的同版本数据包。
- * x-markdown / x-card 等不是 x 的依赖,不随 x 版本走。
+ * 同时解析 X 子包的 npm latest 版本,以及 x-markdown 的运行时依赖
+ * (marked / dompurify / katex),避免子包升级后这里的版本漂移。
  */
 export const resolveXDeps = async (xVersion: string) => {
   const cached = X_DEPS_CACHE.get(xVersion)
@@ -359,6 +371,21 @@ export const resolveXDeps = async (xVersion: string) => {
     } else {
       delete resolved.shiki
     }
+  }
+  const subpackages = await Promise.all(
+    Object.entries(X_SUBPACKAGE_FALLBACKS).map(async ([pkg, fallback]) => {
+      const tag = await resolveDistTag(pkg, 'latest')
+      return [pkg, valid(tag) ? tag : fallback] as const
+    }),
+  )
+  Object.assign(resolved, Object.fromEntries(subpackages))
+  // x-markdown 的依赖(0.3.x 起 marked 为 ^16.2.1)跟随其实际版本解析
+  const markdownDeps = await resolvePackageDeps(
+    '@antdv-next/x-markdown',
+    resolved['@antdv-next/x-markdown'],
+  )
+  for (const name of ['dompurify', 'marked', 'katex']) {
+    if (markdownDeps[name]) resolved[name] = markdownDeps[name]
   }
   X_DEPS_CACHE.set(xVersion, resolved)
   return resolved
@@ -395,6 +422,22 @@ const genTier1Imports = ({
     antdvNext,
     '/dist/config-provider/hooks/useCSSVarCls.js',
   ),
+  // x-pro 直接裸导入这些 locale 子路径,需与 antdv-next 共享同一版本/实例
+  'antdv-next/locale/en_US': genCdnLink(
+    'antdv-next',
+    antdvNext,
+    '/dist/locale/en_US.js',
+  ),
+  'antdv-next/locale/zh_CN': genCdnLink(
+    'antdv-next',
+    antdvNext,
+    '/dist/locale/zh_CN.js',
+  ),
+  'antdv-next/locale/index': genCdnLink(
+    'antdv-next',
+    antdvNext,
+    '/dist/locale/index.js',
+  ),
   'antdv-next/theme/internal': genCdnLink(
     'antdv-next',
     antdvNext,
@@ -414,6 +457,7 @@ const genTier1Imports = ({
 const applyProXImports = (
   imports: Record<string, string>,
   { antdvNext, pro, x }: Partial<Versions>,
+  deps: Record<string, string>,
   xdeps: Record<string, string>,
 ) => {
   if (pro) {
@@ -427,6 +471,13 @@ const applyProXImports = (
     })
   }
   if (x) {
+    const xPkg = (pkg: keyof typeof X_SUBPACKAGE_FALLBACKS) =>
+      xdeps[pkg] ?? X_SUBPACKAGE_FALLBACKS[pkg]
+    const pickerVer = deps['@v-c/picker'] ?? '1.7.2'
+    const pickerLocale = (locale: string) =>
+      resolver.value === 'legacy'
+        ? genCdnLink('@v-c/picker', pickerVer, `/dist/locale/${locale}.js`)
+        : genEsmShLink('@v-c/picker', pickerVer, `/locale/${locale}`)
     const shikiVer = xdeps.shiki ?? '3.13.0'
     const shikiThemesVer = xdeps['@shikijs/themes'] ?? shikiVer
     const shikiLangsVer = xdeps['@shikijs/langs'] ?? shikiVer
@@ -438,26 +489,79 @@ const applyProXImports = (
         antdvNext,
         '/dist/theme/useToken.js',
       ),
-      // x 生态子包(独立发版,版本固定当前 latest)
+      // X 子包(独立发版,版本由 resolveXDeps 按 npm latest 解析)
+      '@antdv-next/x-sdk': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/index.js',
+      ),
+      '@antdv-next/x-sdk/chat-providers': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/chat-providers/index.js',
+      ),
+      '@antdv-next/x-sdk/chat-providers/types/model': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/chat-providers/types/model.js',
+      ),
+      '@antdv-next/x-sdk/x-chat': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/x-chat/index.js',
+      ),
+      '@antdv-next/x-sdk/x-conversations': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/x-conversations/index.js',
+      ),
+      '@antdv-next/x-sdk/x-request': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/x-request/index.js',
+      ),
+      '@antdv-next/x-sdk/x-stream': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/x-stream/index.js',
+      ),
+      '@antdv-next/x-pro': genCdnLink(
+        '@antdv-next/x-pro',
+        xPkg('@antdv-next/x-pro'),
+        '/dist/index.js',
+      ),
       '@antdv-next/x-markdown': genCdnLink(
         '@antdv-next/x-markdown',
-        '0.1.4',
+        xPkg('@antdv-next/x-markdown'),
         '/dist/index.js',
       ),
       '@antdv-next/x-markdown/plugins/Latex': genCdnLink(
         '@antdv-next/x-markdown',
-        '0.1.4',
+        xPkg('@antdv-next/x-markdown'),
         '/plugins/Latex/index.js',
       ),
       '@antdv-next/x-card': genCdnLink(
         '@antdv-next/x-card',
-        '0.0.1',
+        xPkg('@antdv-next/x-card'),
         '/dist/index.js',
       ),
+      // x-pro 的 locale 间接引用 @v-c/picker 的 zh_CN(en_US 已在 Tier2 清单内)
+      '@v-c/picker/locale/en_US': pickerLocale('en_US'),
+      '@v-c/picker/locale/en_US.js': pickerLocale('en_US'),
+      '@v-c/picker/locale/zh_CN': pickerLocale('zh_CN'),
+      '@v-c/picker/locale/zh_CN.js': pickerLocale('zh_CN'),
       // x-markdown 的外部依赖(external 未打包,需 import map 解析;均用各自 ESM 构建)
-      dompurify: genCdnLink('dompurify', '3.1.0', '/dist/purify.es.mjs'),
-      marked: genCdnLink('marked', '12.0.0', '/lib/marked.esm.js'),
-      katex: genCdnLink('katex', '0.16.25', '/dist/katex.mjs'),
+      dompurify: genCdnLink(
+        'dompurify',
+        xdeps.dompurify ?? '3.1.0',
+        '/dist/purify.es.mjs',
+      ),
+      marked: genCdnLink(
+        'marked',
+        xdeps.marked ?? '16.2.1',
+        '/lib/marked.esm.js',
+      ),
+      katex: genCdnLink('katex', xdeps.katex ?? '0.16.25', '/dist/katex.mjs'),
       // Latex 插件的裸 css import:浏览器无法 ESM 加载 css,
       // 映射为空模块占位,katex 样式由用户按需引入(如 <link> 或 index.html)
       'katex/dist/katex.min.css': 'data:text/javascript,export default {}',
@@ -626,7 +730,7 @@ const genEsmShImportMap = (
   imports['dayjs/plugin/'] = `${ESM_SH}/dayjs@${dayjsVer}/plugin/`
   imports['dayjs/locale/'] = `${ESM_SH}/dayjs@${dayjsVer}/locale/`
 
-  applyProXImports(imports, versions, xdeps)
+  applyProXImports(imports, versions, deps, xdeps)
   return { imports }
 }
 
@@ -647,8 +751,8 @@ const genEsmShImportMap = (
  * - 仅覆盖 antdv-next 运行时可达的裸导入;未映射的子路径导入(如
  *   `antdv-next/locale/fr_FR`)不支持。locale 对象只能由已映射的
  *   @v-c/pagination/locale、@v-c/picker/locale 的 en_US/zh_CN 拼装。
- * - x-markdown / x-card 及 marked/katex/dompurify 不是 x 的依赖,版本手动固定,
- *   需随对应包发版手动更新。
+ * - x-markdown / x-card 等 X 子包及 marked/katex/dompurify 不是 x 的依赖,
+ *   版本按各自 npm latest / x-markdown 依赖解析。
  */
 const genLegacyImportMap = (
   versions: Partial<Versions>,
@@ -659,7 +763,7 @@ const genLegacyImportMap = (
     ...genTier1Imports(versions),
     ...genStaticCdnImports(deps),
   }
-  applyProXImports(imports, versions, xdeps)
+  applyProXImports(imports, versions, deps, xdeps)
   return { imports }
 }
 
