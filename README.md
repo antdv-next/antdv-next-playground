@@ -42,7 +42,7 @@ Pro and X are **off by default** — their dependencies are not imported into th
 - `?pro=1&x=1` — enable both
 - `0` / `false` / `no` / `off` explicitly disable (e.g. `?x=0`)
 
-X support covers the independently released subpackages as well: `@antdv-next/x-sdk` (root and its public subpaths such as `x-chat`, `x-stream`, `x-request`, `x-conversations` and `chat-providers`), `@antdv-next/x-pro`, `@antdv-next/x-markdown` and `@antdv-next/x-card`. Their versions are resolved from npm `latest`; `x-markdown`'s runtime dependencies (`marked`, `dompurify`, `katex`) follow the resolved `x-markdown` version. They are not tied to the X version selector.
+X support covers the independently released subpackages as well: `@antdv-next/x-sdk` (root and its public subpaths such as `x-chat`, `x-stream`, `x-request`, `x-conversations` and `chat-providers`), `@antdv-next/x-pro`, `@antdv-next/x-markdown` and `@antdv-next/x-card`. Their versions are resolved from npm `latest`; `x-markdown`'s runtime dependencies (`marked`, `dompurify`, `katex`) follow the resolved `x-markdown` version. They are not tied to the X version selector, so manually selecting an older antdv-next/X version may not satisfy the latest subpackages' runtime requirements.
 
 The parameters are preserved across reloads. Once a feature is toggled in the UI, the choice is saved into the shareable URL and takes precedence over the parameter.
 

@@ -42,7 +42,7 @@ Pro 和 X **默认关闭**——它们的依赖不会引入沙箱。可以通过
 - `?pro=1&x=1` — 同时开启
 - `0` / `false` / `no` / `off` 显式关闭（如 `?x=0`）
 
-X 同时覆盖独立发版的子包：`@antdv-next/x-sdk`（根入口及 `x-chat`、`x-stream`、`x-request`、`x-conversations`、`chat-providers` 等公开子路径）、`@antdv-next/x-pro`、`@antdv-next/x-markdown`、`@antdv-next/x-card`。这些子包的版本按 npm `latest` 解析；`x-markdown` 的运行时依赖（`marked`、`dompurify`、`katex`）跟随其解析到的版本。它们不随 X 版本选择器变化。
+X 同时覆盖独立发版的子包：`@antdv-next/x-sdk`（根入口及 `x-chat`、`x-stream`、`x-request`、`x-conversations`、`chat-providers` 等公开子路径）、`@antdv-next/x-pro`、`@antdv-next/x-markdown`、`@antdv-next/x-card`。这些子包的版本按 npm `latest` 解析；`x-markdown` 的运行时依赖（`marked`、`dompurify`、`katex`）跟随其解析到的版本。它们不随 X 版本选择器变化，因此手动选择较旧的 antdv-next/X 版本时，可能不满足最新子包的运行时要求。
 
 参数在刷新后保留。一旦在界面上手动切换过，选择会写入可分享链接并优先于参数。
 

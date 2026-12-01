@@ -447,6 +447,24 @@ const genTier1Imports = ({
 })
 
 /**
+ * 运行时补充的 Tier2 子路径。antdv-next 的 locale/zh_CN 会经 date-picker
+ * 间接引用 @v-c/picker/locale/zh_CN,但清单只从 antdv-next 主入口 BFS,
+ * 只收录了 en_US。这里补齐 zh_CN,两种 resolver 都按所选 antdv 版本解析。
+ */
+const addExtraTier2Imports = (
+  imports: Record<string, string>,
+  deps: Record<string, string>,
+) => {
+  const pickerVer = deps['@v-c/picker'] ?? '1.7.2'
+  const pickerLocale = (locale: string, ext = '') =>
+    resolver.value === 'legacy'
+      ? genCdnLink('@v-c/picker', pickerVer, `/dist/locale/${locale}.js`)
+      : genEsmShLink('@v-c/picker', pickerVer, `/locale/${locale}${ext}`)
+  imports['@v-c/picker/locale/zh_CN'] = pickerLocale('zh_CN')
+  imports['@v-c/picker/locale/zh_CN.js'] = pickerLocale('zh_CN', '.js')
+}
+
+/**
  * pro / x / extra_packages 条目(两模式共用)。
  * x 改用 dist 模块构建:内部以裸导入引用 antdv-next / @antdv-next/cssinjs 等,
  * 全部经 import map 与用户代码共享同一实例——config-provider 的主题(dark 模式/
@@ -457,7 +475,6 @@ const genTier1Imports = ({
 const applyProXImports = (
   imports: Record<string, string>,
   { antdvNext, pro, x }: Partial<Versions>,
-  deps: Record<string, string>,
   xdeps: Record<string, string>,
 ) => {
   if (pro) {
@@ -473,11 +490,6 @@ const applyProXImports = (
   if (x) {
     const xPkg = (pkg: keyof typeof X_SUBPACKAGE_FALLBACKS) =>
       xdeps[pkg] ?? X_SUBPACKAGE_FALLBACKS[pkg]
-    const pickerVer = deps['@v-c/picker'] ?? '1.7.2'
-    const pickerLocale = (locale: string) =>
-      resolver.value === 'legacy'
-        ? genCdnLink('@v-c/picker', pickerVer, `/dist/locale/${locale}.js`)
-        : genEsmShLink('@v-c/picker', pickerVer, `/locale/${locale}`)
     const shikiVer = xdeps.shiki ?? '3.13.0'
     const shikiThemesVer = xdeps['@shikijs/themes'] ?? shikiVer
     const shikiLangsVer = xdeps['@shikijs/langs'] ?? shikiVer
@@ -545,11 +557,6 @@ const applyProXImports = (
         xPkg('@antdv-next/x-card'),
         '/dist/index.js',
       ),
-      // x-pro 的 locale 间接引用 @v-c/picker 的 zh_CN(en_US 已在 Tier2 清单内)
-      '@v-c/picker/locale/en_US': pickerLocale('en_US'),
-      '@v-c/picker/locale/en_US.js': pickerLocale('en_US'),
-      '@v-c/picker/locale/zh_CN': pickerLocale('zh_CN'),
-      '@v-c/picker/locale/zh_CN.js': pickerLocale('zh_CN'),
       // x-markdown 的外部依赖(external 未打包,需 import map 解析;均用各自 ESM 构建)
       dompurify: genCdnLink(
         'dompurify',
@@ -730,7 +737,8 @@ const genEsmShImportMap = (
   imports['dayjs/plugin/'] = `${ESM_SH}/dayjs@${dayjsVer}/plugin/`
   imports['dayjs/locale/'] = `${ESM_SH}/dayjs@${dayjsVer}/locale/`
 
-  applyProXImports(imports, versions, deps, xdeps)
+  addExtraTier2Imports(imports, deps)
+  applyProXImports(imports, versions, xdeps)
   return { imports }
 }
 
@@ -763,7 +771,8 @@ const genLegacyImportMap = (
     ...genTier1Imports(versions),
     ...genStaticCdnImports(deps),
   }
-  applyProXImports(imports, versions, deps, xdeps)
+  addExtraTier2Imports(imports, deps)
+  applyProXImports(imports, versions, xdeps)
   return { imports }
 }
 
