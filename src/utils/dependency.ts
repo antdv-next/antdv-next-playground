@@ -84,6 +84,15 @@ const genPlusEsmLink = (pkg: string, version: string) =>
     ? `${ESM_SH}/${pkg}@${version}`
     : `https://${STATIC_CDN_HOST[cdn.value]}/npm/${pkg}@${version}/+esm`
 
+/**
+ * 浏览器不能把 CSS 当 ESM 加载。把裸 CSS import 映射成副作用模块,
+ * 模块执行时插入对应的 <link rel="stylesheet">,样式仍可正常生效。
+ */
+const genCssImportLink = (url: string) =>
+  `data:text/javascript,${encodeURIComponent(
+    `const link=document.createElement('link');link.rel='stylesheet';link.href=${JSON.stringify(url)};document.head.append(link);export default {}`,
+  )}`
+
 export type Cdn =
   | 'unpkg'
   | 'jsdelivr'
@@ -490,6 +499,12 @@ const applyProXImports = (
   if (x) {
     const xPkg = (pkg: keyof typeof X_SUBPACKAGE_FALLBACKS) =>
       xdeps[pkg] ?? X_SUBPACKAGE_FALLBACKS[pkg]
+    const xMarkdownVer = xPkg('@antdv-next/x-markdown')
+    const xMarkdownTheme = (file: string) =>
+      genCssImportLink(
+        genCdnLink('@antdv-next/x-markdown', xMarkdownVer, `/themes/${file}`),
+      )
+    const katexVer = xdeps.katex ?? '0.16.25'
     const shikiVer = xdeps.shiki ?? '3.13.0'
     const shikiThemesVer = xdeps['@shikijs/themes'] ?? shikiVer
     const shikiLangsVer = xdeps['@shikijs/langs'] ?? shikiVer
@@ -544,14 +559,17 @@ const applyProXImports = (
       ),
       '@antdv-next/x-markdown': genCdnLink(
         '@antdv-next/x-markdown',
-        xPkg('@antdv-next/x-markdown'),
+        xMarkdownVer,
         '/dist/index.js',
       ),
       '@antdv-next/x-markdown/plugins/Latex': genCdnLink(
         '@antdv-next/x-markdown',
-        xPkg('@antdv-next/x-markdown'),
+        xMarkdownVer,
         '/plugins/Latex/index.js',
       ),
+      '@antdv-next/x-markdown/themes/index.css': xMarkdownTheme('index.css'),
+      '@antdv-next/x-markdown/themes/light.css': xMarkdownTheme('light.css'),
+      '@antdv-next/x-markdown/themes/dark.css': xMarkdownTheme('dark.css'),
       '@antdv-next/x-card': genCdnLink(
         '@antdv-next/x-card',
         xPkg('@antdv-next/x-card'),
@@ -568,10 +586,12 @@ const applyProXImports = (
         xdeps.marked ?? '16.2.1',
         '/lib/marked.esm.js',
       ),
-      katex: genCdnLink('katex', xdeps.katex ?? '0.16.25', '/dist/katex.mjs'),
+      katex: genCdnLink('katex', katexVer, '/dist/katex.mjs'),
       // Latex 插件的裸 css import:浏览器无法 ESM 加载 css,
-      // 映射为空模块占位,katex 样式由用户按需引入(如 <link> 或 index.html)
-      'katex/dist/katex.min.css': 'data:text/javascript,export default {}',
+      // 与主题 CSS 一样映射为副作用模块,导入 Latex 插件时自动注入样式
+      'katex/dist/katex.min.css': genCssImportLink(
+        genCdnLink('katex', katexVer, '/dist/katex.min.css'),
+      ),
       // mermaid(XMermaid 懒加载):esm.sh 构建,整个依赖树(roughjs/cytoscape/
       // dagre-d3-es 等)重写为自包含 URL,无需逐个映射;版本随所选 x 版本解析
       'mermaid/dist/': `https://esm.sh/mermaid@${xdeps.mermaid ?? '11.12.1'}/dist/`,
