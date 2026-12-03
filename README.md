@@ -23,6 +23,8 @@ pnpm dev
 
 ### Vue >= 3.5.0
 
+Vue 3.6+ uses the official `vue.runtime-with-vapor.esm-browser.js` build to provide the APIs imported by `@vue/repl`. Ordinary SFCs continue to mount with `createApp`; selecting Vue 3.6 does not enable Vapor compilation. The compiler and runtime use the same resolved version, including when a dist-tag is selected.
+
 The Vue version selector is restricted to **>= 3.5.0**.
 
 Reason: The antdv-next dependency `@v-c/color-picker` uses `onWatcherCleanup` (a Vue 3.5+ API), which is bundled into `antdv-next/dist/antd.esm.js`. Selecting a Vue version below 3.5 will cause the preview to error:

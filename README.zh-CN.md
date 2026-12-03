@@ -23,6 +23,8 @@ pnpm dev
 
 ### Vue >= 3.5.0
 
+Vue 3.6+ 使用官方 `vue.runtime-with-vapor.esm-browser.js` 构建，提供 `@vue/repl` 预览入口所需的 API。普通 SFC 仍通过 `createApp` 挂载，选择 Vue 3.6 不会开启 Vapor 编译。编译器和运行时使用相同的精确版本，选择 dist-tag 时也保持一致。
+
 Vue 版本选择器限制为 **>= 3.5.0**。
 
 原因：antdv-next 的依赖 `@v-c/color-picker` 使用了 `onWatcherCleanup`（Vue 3.5 新增 API），该代码被打包进了 `antdv-next/dist/antd.esm.js`。选择低于 3.5 的 Vue 版本会导致预览报错：
