@@ -9,6 +9,7 @@ import {
 import { objectOmit } from '@vueuse/core'
 import { IS_DEV } from '@/constants'
 import {
+  cdn,
   genCdnLink,
   genCompilerSfcLink,
   genImportMap,
@@ -154,12 +155,31 @@ export const useStore = (initial: Initial) => {
   watch([() => exactVersions.antdvNext, resolver], refreshDeps, {
     immediate: true,
   })
-  // x 的 mermaid/prosemirror/shiki 直接依赖同理随所选 x 版本解析
+  // x 的 mermaid/prosemirror/shiki 等直接依赖同理随所选 x 版本解析;
+  // X 关闭时不发请求,CDN 切换后按新 CDN 重新探测产物
   const resolvedXDeps = shallowRef<Record<string, string>>({})
+  let xDepsSeq = 0
   const refreshXDeps = useDebounceFn(async () => {
-    resolvedXDeps.value = await resolveXDeps(exactVersions.x)
+    const seq = ++xDepsSeq
+    if (!featureFlags.x) {
+      resolvedXDeps.value = {}
+      return
+    }
+    const xVersion = exactVersions.x
+    const cdnSetting = cdn.value
+    const deps = await resolveXDeps(xVersion)
+    if (
+      seq !== xDepsSeq ||
+      !featureFlags.x ||
+      exactVersions.x !== xVersion ||
+      cdn.value !== cdnSetting
+    )
+      return
+    resolvedXDeps.value = deps
   }, 300)
-  watch(() => exactVersions.x, refreshXDeps, { immediate: true })
+  watch([() => exactVersions.x, () => featureFlags.x, cdn], refreshXDeps, {
+    immediate: true,
+  })
   const hideFile = !IS_DEV && !userOptions.showHidden
 
   if (pr) useWorker(pr)

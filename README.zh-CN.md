@@ -44,6 +44,8 @@ Pro 和 X **默认关闭**——它们的依赖不会引入沙箱。可以通过
 - `?pro=1&x=1` — 同时开启
 - `0` / `false` / `no` / `off` 显式关闭（如 `?x=0`）
 
+X 同时覆盖独立发版的子包：`@antdv-next/x-sdk`（根入口及 `x-chat`、`x-stream`、`x-request`、`x-conversations`、`chat-providers` 等公开子路径）、`@antdv-next/x-pro`、`@antdv-next/x-markdown`、`@antdv-next/x-card`。这些子包的版本按 npm `latest` 解析；`x-markdown` 的运行时依赖（`marked`、`dompurify`、`katex`）跟随其解析到的版本。导入 `@antdv-next/x-markdown/themes/*.css` 时会自动注入对应样式表，导入 Latex 插件时也会自动注入 KaTeX 样式。它们不随 X 版本选择器变化，因此手动选择较旧的 antdv-next/X 版本时，可能不满足最新子包的运行时要求。`@antdv-next/x-pro` 要求 antdv-next >= 1.2.0，仅在满足该版本时映射。
+
 参数在刷新后保留。一旦在界面上手动切换过，选择会写入可分享链接并优先于参数。
 
 ### Antdv Next >= 1.0.4
@@ -56,7 +58,7 @@ antdv-next 版本选择器限制为 **>= 1.0.4**。
 
 沙箱通过分层 import map 解析依赖图（`src/utils/dependency.ts` 的 `genImportMap`），依赖内部的 import 写法变化（如 `@v-c/picker@1.5.0` 给 dayjs 插件导入加 `.js` 后缀）不再导致预览黑屏：
 
-- **Tier 1 — raw dist（随 CDN 切换）**：`vue`、`antdv-next` 核心条目、`@antdv-next/icons`（故意用单文件 bundle——走 exports 主入口会逐文件请求 852 个图标）。这些条目承载用户代码、Pro、X 必须共享的单例（vue 运行时、config-provider/theme context）。
+- **Tier 1 — raw dist（随 CDN 切换）**：`vue`、`antdv-next` 核心条目（含 X-Pro 使用的 `locale/en_US`、`locale/zh_CN`、`locale/index` 子路径）、`@antdv-next/icons`（故意用单文件 bundle——走 exports 主入口会逐文件请求 852 个图标）。这些条目承载用户代码、Pro、X 必须共享的单例（vue 运行时、config-provider/theme context）。
 - **Tier 2 — esm.sh + `?external=`**：`@v-c/*`、`@antdv-next/cssinjs`、`@vueuse/*`。每个包登记根 + 公开/深子路径精确键；`external` 列表（全部共享单例 + 全部 Tier 2 根包 + 全部叶包）让这些包的裸导入保持原样，import map 始终是模块身份的唯一来源。Tier 2**不能**用尾斜杠前缀键：前缀映射是纯字符串替换，无法追加 `?external=`，缺 external 的构建会自带一份 vue。两个踩过的坑：包永远从自己的 external 列表剔除（否则 esm.sh 会把包内相对导入改写为自引用裸导入，import map 没有对应深键）；无后缀子路径键补 `.js` 别名防拼写漂移。
 - **Tier 3 — esm.sh 前缀（叶包）**：无状态叶包（`es-toolkit`、`stylis` 等）登记根键 + 尾斜杠前缀键，任意子路径拼写由 esm.sh 运行时解析。例外：`dayjs` core 与 CJS 包 `@ant-design/colors` / `@ant-design/fast-color` 走 CDN 可切换的 `+esm`（esm.sh 的 CJS 命名导出探测对它们会丢导出）；`dayjs/plugin/`、`dayjs/locale/` 走 esm.sh 前缀（插件构建自包含，`extend` 时接收 dayjs 实例，无单例问题）。
 

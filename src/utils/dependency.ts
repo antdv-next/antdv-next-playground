@@ -1,4 +1,4 @@
-import { gte, valid } from 'semver'
+import { gte, valid, validRange } from 'semver'
 import { ESM_PACKAGES, LEAF_PACKAGES, RAW_PACKAGES } from './esm-packages'
 import { ESM_IMPORTS, STATIC_IMPORTS } from './static-imports'
 import type { Versions } from '@/composables/store'
@@ -83,6 +83,18 @@ const genPlusEsmLink = (pkg: string, version: string) =>
   cdn.value === 'unpkg'
     ? `${ESM_SH}/${pkg}@${version}`
     : `https://${STATIC_CDN_HOST[cdn.value]}/npm/${pkg}@${version}/+esm`
+
+/**
+ * 浏览器不能把 CSS 当 ESM 加载。把裸 CSS import 映射成副作用模块,
+ * 模块执行时插入对应的 <link rel="stylesheet">,样式仍可正常生效。
+ * 按 href 去重,避免同一份样式在重复映射/版本切换时插入多个 link。
+ */
+const genCssImportLink = (url: string) => {
+  const code = `const href=${JSON.stringify(
+    url,
+  )};const links=document.head.querySelectorAll('link[rel="stylesheet"]');if(!Array.from(links).some((link)=>link.getAttribute('href')===href)){const link=document.createElement('link');link.rel='stylesheet';link.href=href;link.onerror=()=>console.warn('[playground] failed to load stylesheet',href);document.head.append(link);}export default {}`
+  return `data:text/javascript,${encodeURIComponent(code)}`
+}
 
 export type Cdn =
   | 'unpkg'
@@ -262,7 +274,12 @@ const resolvePackageDeps = async (pkg: string, version: string) => {
     const resolved: Record<string, string> = {}
     await Promise.all(
       Object.entries(ranges).map(async ([name, range]) => {
-        if (typeof range !== 'string' || !/^[\^~]?\d/.test(range)) return
+        if (
+          typeof range !== 'string' ||
+          /^(?:workspace|file|link|portal):/.test(range) ||
+          !validRange(range)
+        )
+          return
         try {
           const { version: v } = await fetchJson(
             `https://data.jsdelivr.com/v1/package/resolve/npm/${name}@${range}`,
@@ -346,12 +363,70 @@ export const resolveAntdvDeps = async (antdvVersion: string) => {
 }
 
 /**
+ * X 生态里独立发版的子包。它们不是 @antdv-next/x 的依赖,不随 X 版本选择器
+ * 走,但也不应该手写死版本:统一按 npm latest 解析,失败时回退到这里的快照。
+ */
+const X_SUBPACKAGE_FALLBACKS = {
+  '@antdv-next/x-sdk': '0.0.5',
+  '@antdv-next/x-pro': '0.0.2',
+  '@antdv-next/x-markdown': '0.3.1',
+  '@antdv-next/x-card': '0.0.1',
+} as const
+
+type XSubpackage = keyof typeof X_SUBPACKAGE_FALLBACKS
+
+/**
+ * 每个 X 子包实际使用的产物路径。新增公开子路径/主题时,
+ * 这里与 applyProXImports 的 key 必须同步。
+ */
+const X_SUBPACKAGE_PATHS: Record<XSubpackage, readonly string[]> = {
+  '@antdv-next/x-sdk': [
+    '/dist/index.js',
+    '/dist/chat-providers/index.js',
+    '/dist/chat-providers/types/model.js',
+    '/dist/x-chat/index.js',
+    '/dist/x-conversations/index.js',
+    '/dist/x-request/index.js',
+    '/dist/x-stream/index.js',
+  ],
+  '@antdv-next/x-pro': ['/dist/index.js'],
+  '@antdv-next/x-markdown': [
+    '/dist/index.js',
+    '/plugins/Latex/index.js',
+    '/themes/index.css',
+    '/themes/light.css',
+    '/themes/dark.css',
+  ],
+  '@antdv-next/x-card': ['/dist/index.js'],
+}
+
+/** x-markdown 的运行时依赖路径;版本随 x-markdown 解析,布局变了就回退。 */
+const X_MARKDOWN_DEP_PATHS: Record<string, readonly string[]> = {
+  dompurify: ['/dist/purify.es.mjs'],
+  marked: ['/lib/marked.esm.js'],
+  katex: ['/dist/katex.mjs', '/dist/katex.min.css'],
+}
+
+/** 当前 CDN 上该版本的所有产物都存在时才采用,避免 latest 升级换布局后 404。 */
+const packageFilesAvailable = (
+  pkg: string,
+  version: string,
+  paths: readonly string[],
+) =>
+  Promise.all(
+    paths.map((path) => probeUrl(genCdnLink(pkg, version, path))),
+  ).then((ok) => ok.every(Boolean))
+
+/**
  * 解析 @antdv-next/x 指定版本的直接依赖(mermaid / prosemirror-* / shiki),
  * 并从 shiki 版本推导 @shikijs/themes、@shikijs/langs 的同版本数据包。
- * x-markdown / x-card 等不是 x 的依赖,不随 x 版本走。
+ * 同时解析 X 子包的 npm latest 版本,以及 x-markdown 的运行时依赖
+ * (marked / dompurify / katex),避免子包升级后这里的版本漂移。
+ * 版本解析成功后还要在当前 CDN 上探测产物路径,失败则保留快照版本。
  */
 export const resolveXDeps = async (xVersion: string) => {
-  const cached = X_DEPS_CACHE.get(xVersion)
+  const cacheKey = `${cdn.value}:${xVersion}`
+  const cached = X_DEPS_CACHE.get(cacheKey)
   if (cached) return cached
   const deps = await resolvePackageDeps('@antdv-next/x', xVersion)
   const resolved: Record<string, string> = { ...deps }
@@ -374,7 +449,36 @@ export const resolveXDeps = async (xVersion: string) => {
       delete resolved.shiki
     }
   }
-  X_DEPS_CACHE.set(xVersion, resolved)
+  const subpackages = await Promise.all(
+    (Object.keys(X_SUBPACKAGE_FALLBACKS) as XSubpackage[]).map(async (pkg) => {
+      const fallback = X_SUBPACKAGE_FALLBACKS[pkg]
+      const tag = await resolveDistTag(pkg, 'latest')
+      const version = valid(tag) ? tag : fallback
+      if (
+        version !== fallback &&
+        !(await packageFilesAvailable(pkg, version, X_SUBPACKAGE_PATHS[pkg]))
+      ) {
+        return [pkg, fallback] as const
+      }
+      return [pkg, version] as const
+    }),
+  )
+  Object.assign(resolved, Object.fromEntries(subpackages))
+  // x-markdown 的依赖(0.3.x 起 marked 为 ^16.2.1)跟随其实际版本解析
+  const markdownDeps = await resolvePackageDeps(
+    '@antdv-next/x-markdown',
+    resolved['@antdv-next/x-markdown'],
+  )
+  await Promise.all(
+    Object.entries(X_MARKDOWN_DEP_PATHS).map(async ([name, paths]) => {
+      const version = markdownDeps[name]
+      if (!version) return
+      if (await packageFilesAvailable(name, version, paths)) {
+        resolved[name] = version
+      }
+    }),
+  )
+  X_DEPS_CACHE.set(cacheKey, resolved)
   return resolved
 }
 
@@ -409,6 +513,22 @@ const genTier1Imports = ({
     antdvNext,
     '/dist/config-provider/hooks/useCSSVarCls.js',
   ),
+  // x-pro 直接裸导入这些 locale 子路径,需与 antdv-next 共享同一版本/实例
+  'antdv-next/locale/en_US': genCdnLink(
+    'antdv-next',
+    antdvNext,
+    '/dist/locale/en_US.js',
+  ),
+  'antdv-next/locale/zh_CN': genCdnLink(
+    'antdv-next',
+    antdvNext,
+    '/dist/locale/zh_CN.js',
+  ),
+  'antdv-next/locale/index': genCdnLink(
+    'antdv-next',
+    antdvNext,
+    '/dist/locale/index.js',
+  ),
   'antdv-next/theme/internal': genCdnLink(
     'antdv-next',
     antdvNext,
@@ -416,6 +536,25 @@ const genTier1Imports = ({
   ),
   'antdv-next/global.d.ts': genCdnLink('antdv-next', antdvNext, '/global.d.ts'),
 })
+
+/**
+ * 运行时补充的 Tier2 子路径。antdv-next 的 locale/zh_CN 会经 date-picker
+ * 间接引用 @v-c/picker/locale/zh_CN,但清单只从 antdv-next 主入口 BFS,
+ * 只收录了 en_US。这里补齐 zh_CN,两种 resolver 都按所选 antdv 版本解析。
+ */
+const addExtraTier2Imports = (
+  imports: Record<string, string>,
+  deps: Record<string, string>,
+) => {
+  const pickerVer =
+    deps['@v-c/picker'] ?? ESM_PACKAGES['@v-c/picker']?.v ?? '1.7.2'
+  const pickerLocale = (locale: string, ext = '') =>
+    resolver.value === 'legacy'
+      ? genCdnLink('@v-c/picker', pickerVer, `/dist/locale/${locale}.js`)
+      : genEsmShLink('@v-c/picker', pickerVer, `/locale/${locale}${ext}`)
+  imports['@v-c/picker/locale/zh_CN'] = pickerLocale('zh_CN')
+  imports['@v-c/picker/locale/zh_CN.js'] = pickerLocale('zh_CN', '.js')
+}
 
 /**
  * pro / x / extra_packages 条目(两模式共用)。
@@ -441,6 +580,14 @@ const applyProXImports = (
     })
   }
   if (x) {
+    const xPkg = (pkg: keyof typeof X_SUBPACKAGE_FALLBACKS) =>
+      xdeps[pkg] ?? X_SUBPACKAGE_FALLBACKS[pkg]
+    const xMarkdownVer = xPkg('@antdv-next/x-markdown')
+    const xMarkdownTheme = (file: string) =>
+      genCssImportLink(
+        genCdnLink('@antdv-next/x-markdown', xMarkdownVer, `/themes/${file}`),
+      )
+    const katexVer = xdeps.katex ?? '0.16.25'
     const shikiVer = xdeps.shiki ?? '3.13.0'
     const shikiThemesVer = xdeps['@shikijs/themes'] ?? shikiVer
     const shikiLangsVer = xdeps['@shikijs/langs'] ?? shikiVer
@@ -452,29 +599,77 @@ const applyProXImports = (
         antdvNext,
         '/dist/theme/useToken.js',
       ),
-      // x 生态子包(独立发版,版本固定当前 latest)
+      // X 子包(独立发版,版本由 resolveXDeps 按 npm latest 解析)
+      '@antdv-next/x-sdk': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/index.js',
+      ),
+      '@antdv-next/x-sdk/chat-providers': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/chat-providers/index.js',
+      ),
+      '@antdv-next/x-sdk/chat-providers/types/model': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/chat-providers/types/model.js',
+      ),
+      '@antdv-next/x-sdk/x-chat': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/x-chat/index.js',
+      ),
+      '@antdv-next/x-sdk/x-conversations': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/x-conversations/index.js',
+      ),
+      '@antdv-next/x-sdk/x-request': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/x-request/index.js',
+      ),
+      '@antdv-next/x-sdk/x-stream': genCdnLink(
+        '@antdv-next/x-sdk',
+        xPkg('@antdv-next/x-sdk'),
+        '/dist/x-stream/index.js',
+      ),
       '@antdv-next/x-markdown': genCdnLink(
         '@antdv-next/x-markdown',
-        '0.1.4',
+        xMarkdownVer,
         '/dist/index.js',
       ),
       '@antdv-next/x-markdown/plugins/Latex': genCdnLink(
         '@antdv-next/x-markdown',
-        '0.1.4',
+        xMarkdownVer,
         '/plugins/Latex/index.js',
       ),
+      '@antdv-next/x-markdown/themes/index.css': xMarkdownTheme('index.css'),
+      '@antdv-next/x-markdown/themes/light.css': xMarkdownTheme('light.css'),
+      '@antdv-next/x-markdown/themes/dark.css': xMarkdownTheme('dark.css'),
       '@antdv-next/x-card': genCdnLink(
         '@antdv-next/x-card',
-        '0.0.1',
+        xPkg('@antdv-next/x-card'),
         '/dist/index.js',
       ),
       // x-markdown 的外部依赖(external 未打包,需 import map 解析;均用各自 ESM 构建)
-      dompurify: genCdnLink('dompurify', '3.1.0', '/dist/purify.es.mjs'),
-      marked: genCdnLink('marked', '12.0.0', '/lib/marked.esm.js'),
-      katex: genCdnLink('katex', '0.16.25', '/dist/katex.mjs'),
+      dompurify: genCdnLink(
+        'dompurify',
+        xdeps.dompurify ?? '3.1.0',
+        '/dist/purify.es.mjs',
+      ),
+      marked: genCdnLink(
+        'marked',
+        xdeps.marked ?? '16.2.1',
+        '/lib/marked.esm.js',
+      ),
+      katex: genCdnLink('katex', katexVer, '/dist/katex.mjs'),
       // Latex 插件的裸 css import:浏览器无法 ESM 加载 css,
-      // 映射为空模块占位,katex 样式由用户按需引入(如 <link> 或 index.html)
-      'katex/dist/katex.min.css': 'data:text/javascript,export default {}',
+      // 与主题 CSS 一样映射为副作用模块,导入 Latex 插件时自动注入样式
+      'katex/dist/katex.min.css': genCssImportLink(
+        genCdnLink('katex', katexVer, '/dist/katex.min.css'),
+      ),
       // mermaid(XMermaid 懒加载):esm.sh 构建,整个依赖树(roughjs/cytoscape/
       // dagre-d3-es 等)重写为自包含 URL,无需逐个映射;版本随所选 x 版本解析
       'mermaid/dist/': `https://esm.sh/mermaid@${xdeps.mermaid ?? '11.12.1'}/dist/`,
@@ -531,6 +726,14 @@ const applyProXImports = (
         '/dist/css.mjs',
       ),
     })
+    // x-pro 的 peer 要求 antdv-next >= 1.2.0;旧版本不注入,避免半可用的运行时
+    if (!antdvNext || !valid(antdvNext) || gte(antdvNext, '1.2.0')) {
+      imports['@antdv-next/x-pro'] = genCdnLink(
+        '@antdv-next/x-pro',
+        xPkg('@antdv-next/x-pro'),
+        '/dist/index.js',
+      )
+    }
   }
 
   const extraPackages = getExtraPackages()
@@ -640,6 +843,7 @@ const genEsmShImportMap = (
   imports['dayjs/plugin/'] = `${ESM_SH}/dayjs@${dayjsVer}/plugin/`
   imports['dayjs/locale/'] = `${ESM_SH}/dayjs@${dayjsVer}/locale/`
 
+  addExtraTier2Imports(imports, deps)
   applyProXImports(imports, versions, xdeps)
   return { imports }
 }
@@ -661,8 +865,8 @@ const genEsmShImportMap = (
  * - 仅覆盖 antdv-next 运行时可达的裸导入;未映射的子路径导入(如
  *   `antdv-next/locale/fr_FR`)不支持。locale 对象只能由已映射的
  *   @v-c/pagination/locale、@v-c/picker/locale 的 en_US/zh_CN 拼装。
- * - x-markdown / x-card 及 marked/katex/dompurify 不是 x 的依赖,版本手动固定,
- *   需随对应包发版手动更新。
+ * - x-markdown / x-card 等 X 子包及 marked/katex/dompurify 不是 x 的依赖,
+ *   版本按各自 npm latest / x-markdown 依赖解析。
  */
 const genLegacyImportMap = (
   versions: Partial<Versions>,
@@ -673,6 +877,7 @@ const genLegacyImportMap = (
     ...genTier1Imports(versions),
     ...genStaticCdnImports(deps),
   }
+  addExtraTier2Imports(imports, deps)
   applyProXImports(imports, versions, xdeps)
   return { imports }
 }
