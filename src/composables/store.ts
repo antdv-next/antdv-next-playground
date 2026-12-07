@@ -199,7 +199,7 @@ export const useStore = (initial: Initial) => {
       files: initFiles(),
       mainFile: MAIN_FILE,
       activeFilename: APP_FILE,
-      vueVersion: computed(() => versions.vue),
+      vueVersion: computed(() => exactVersions.vue),
       typescriptVersion: versions.typescript,
       builtinImportMap,
       template: {
@@ -213,6 +213,7 @@ export const useStore = (initial: Initial) => {
     }),
   )
   const store = useReplStore(storeState)
+  let vueVersionSeq = 0
   store.files[ANTDV_NEXT_FILE].hidden = hideFile
   store.files[MAIN_FILE].hidden = hideFile
   setVueVersion(versions.vue).then(() => {
@@ -341,15 +342,19 @@ export const useStore = (initial: Initial) => {
     return files
   }
   async function setVueVersion(version: string) {
+    const seq = ++vueVersionSeq
     // compiler-sfc 的 URL 也用精确版本,避免 CDN 对 @latest 混发新旧文件
     const exact = await resolveDistTag('vue', version)
-    store.compiler = await import(/* @vite-ignore */ genCompilerSfcLink(exact))
+    const compiler = await import(/* @vite-ignore */ genCompilerSfcLink(exact))
+    if (seq !== vueVersionSeq) return
+    store.compiler = compiler
+    exactVersions.vue = exact
     versions.vue = version
+    userOptions.vueVersion = version
   }
   async function setVersion(key: VersionKey, version: string) {
     switch (key) {
       case 'vue':
-        userOptions.vueVersion = version
         await setVueVersion(version)
         break
       case 'antdvNext':

@@ -128,6 +128,20 @@ export const genCompilerSfcLink = (version: string) => {
   )
 }
 
+// @vue/repl 4.7 在 Vue 3.6+ 的预览入口中导入 createVaporApp。
+// runtime-dom 不导出 Vapor API；采用 Vue 官方同时包含 VDOM/Vapor 的构建，
+// 普通 SFC 仍由 createApp 挂载，与 REPL 自带的运行时选择保持一致。
+export const genVueRuntimeLink = (version?: string) => {
+  const [major, minor] = (version ?? '').split('.').map(Number.parseFloat)
+  return major > 3 || (major === 3 && minor >= 6)
+    ? genCdnLink('vue', version, '/dist/vue.runtime-with-vapor.esm-browser.js')
+    : genCdnLink(
+        '@vue/runtime-dom',
+        version,
+        '/dist/runtime-dom.esm-browser.js',
+      )
+}
+
 export const getExtraPackages = () => {
   return new URLSearchParams(location.search).get('extra_packages')
 }
@@ -377,7 +391,7 @@ const genTier1Imports = ({
   vue,
   antdvNext,
 }: Partial<Versions>): Record<string, string> => ({
-  vue: genCdnLink('@vue/runtime-dom', vue, '/dist/runtime-dom.esm-browser.js'),
+  vue: genVueRuntimeLink(vue),
   '@vue/shared': genCdnLink('@vue/shared', vue, '/dist/shared.esm-bundler.js'),
   'antdv-next': genCdnLink('antdv-next', antdvNext, '/dist/index.js'),
   'antdv-next/config-provider': genCdnLink(
