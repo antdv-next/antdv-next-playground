@@ -72,6 +72,24 @@ const externalsFor = (pkg: string) => {
 const genEsmShLink = (pkg: string, version: string, subpath = '') =>
   `${ESM_SH}/${pkg}@${version}${subpath}?external=${externalsFor(pkg)}`
 
+/**
+ * Tier2 包的子路径前缀兜底:清单只是生成时的快照,antdv-next / @v-c/* 发新版后
+ * 可能引入清单外的深路径(如 1.8.5 的 @v-c/util/dist/hooks/useSlotData),
+ * 缺任意一条都会让整个模块图解析失败、预览白屏。
+ *
+ * 前缀映射无法追加 ?external=,改用 esm.sh 的 `*` 写法(external 全部依赖):
+ * 产物里的裸导入(含包内自引用)原样保留,仍由 import map 解析到同一份实例。
+ * import map 按最长 key 匹配,已登记的精确 key 始终优先,此处只接管未登记的路径。
+ */
+const addSubpathFallbacks = (
+  imports: Record<string, string>,
+  deps: Record<string, string>,
+) => {
+  for (const [pkg, info] of Object.entries(ESM_PACKAGES)) {
+    imports[`${pkg}/`] = `${ESM_SH}/*${pkg}@${deps[pkg] ?? info.v}/`
+  }
+}
+
 /** esm.sh 命名导出探测不足的 CJS 叶包(实测),走 +esm 而非 esm.sh */
 const CJS_LEAF_PACKAGES = new Set([
   '@ant-design/colors',
@@ -788,9 +806,9 @@ export const getManagedImportKeys = () => {
  * - Tier1 补充:@antdv-next/icons raw 单文件 bundle(esm.sh 会走 exports 主入口
  *   逐文件请求 852 个图标,不可搬);
  * - Tier2(ESM_PACKAGES):@v-c/*、cssinjs、@vueuse/* 等会引用共享单例的包,
- *   根 + 公开子路径精确 key,值带 ?external= 保持裸导入由本 map 接管(不能改用
- *   尾斜杠前缀:前缀映射是纯字符串替换,无法追加 ?external=,缺 external 的
- *   esm.sh 构建会把 vue 打包进去,单例被破坏);无后缀子路径补 .js 别名防拼写漂移;
+ *   根 + 公开子路径精确 key,值带 ?external= 保持裸导入由本 map 接管;
+ *   无后缀子路径补 .js 别名防拼写漂移;清单外的子路径由尾斜杠前缀兜底
+ *   (见 addSubpathFallbacks);
  * - Tier3(LEAF_PACKAGES):不引用共享单例的叶子包,根 + 尾斜杠前缀两条 key,
  *   任意子路径拼写由 esm.sh 运行时解析(dayjs/plugin/*.js 事故类问题免疫);
  *   例外:CJS 叶包(CJS_LEAF_PACKAGES,esm.sh 命名导出探测不足)走 CDN 可切换 +esm;
@@ -844,6 +862,7 @@ const genEsmShImportMap = (
   imports['dayjs/locale/'] = `${ESM_SH}/dayjs@${dayjsVer}/locale/`
 
   addExtraTier2Imports(imports, deps)
+  addSubpathFallbacks(imports, deps)
   applyProXImports(imports, versions, xdeps)
   return { imports }
 }
@@ -878,6 +897,7 @@ const genLegacyImportMap = (
     ...genStaticCdnImports(deps),
   }
   addExtraTier2Imports(imports, deps)
+  addSubpathFallbacks(imports, deps)
   applyProXImports(imports, versions, xdeps)
   return { imports }
 }

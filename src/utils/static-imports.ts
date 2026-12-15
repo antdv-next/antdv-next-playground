@@ -3,7 +3,8 @@
 //    不再由 gen-static-imports.mjs 重新生成(生成器改为输出 esm-packages.ts)。
 //    手工补丁:补充 dayjs/plugin/*.js 带后缀拼写(@v-c/picker@1.5.0 起),legacy 模式同样免疫;
 //    补充 @v-c/util/dist/pickDefined(antdv-next@1.6.0 起,@v-c/select@1.2.8 等新增的深路径导入);
-//    补充 @v-c/util/dist/hooks/useSlotData(@v-c/util@1.4.7 起,@v-c/mentions@1.3.3 等新增的深路径导入)。
+//    补充 @v-c/util/dist/hooks/useSlotData(@v-c/util@1.4.7 起,@v-c/mentions@1.3.3 等新增的深路径导入);
+//    补充 @v-c/util/dist/hooks/useMobile(@v-c/color-picker@1.1.3 等新增的深路径导入)。
 //    路径里的版本是快照回退值,运行时仍由 resolveAntdvDeps 覆盖为所选 antdv-next 解析出的版本。
 // antdv-next@1.5.3 依赖树(共 104 个 specifier)的运行时可达裸导入枚举:
 //   - 来源:从 genImportMap 暴露的 antdv-next 入口沿模块图 BFS,子路径经 exports map(import 条件)解析
@@ -95,6 +96,7 @@ export const STATIC_IMPORTS: Record<string, string> = {
   '@v-c/util/dist/hooks/useMemo': '/@v-c/util@1.1.0/dist/hooks/useMemo.js',
   '@v-c/util/dist/hooks/useMergedState':
     '/@v-c/util@1.1.0/dist/hooks/useMergedState.js',
+  '@v-c/util/dist/hooks/useMobile': '/@v-c/util@1.4.7/dist/hooks/useMobile.js',
   '@v-c/util/dist/hooks/useSlotData':
     '/@v-c/util@1.4.7/dist/hooks/useSlotData.js',
   '@v-c/util/dist/isEqual': '/@v-c/util@1.1.0/dist/isEqual.js',
