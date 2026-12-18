@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@vue/repl':
+    hash: 3f2f4d099d1d8ff87ac0f481c8cf8dece184a047eaeed3a7e07bd19b813962f4
+    path: patches/@vue__repl.patch
+
 importers:
 
   .:
@@ -13,7 +18,7 @@ importers:
         version: 66.6.5
       '@vue/repl':
         specifier: ^4.6.2
-        version: 4.7.1
+        version: 4.7.1(patch_hash=3f2f4d099d1d8ff87ac0f481c8cf8dece184a047eaeed3a7e07bd19b813962f4)
       '@vueuse/core':
         specifier: ^12.8.2
         version: 12.8.2(typescript@5.9.3)
@@ -3792,7 +3797,7 @@ snapshots:
     dependencies:
       '@vue/shared': 3.5.29
 
-  '@vue/repl@4.7.1': {}
+  '@vue/repl@4.7.1(patch_hash=3f2f4d099d1d8ff87ac0f481c8cf8dece184a047eaeed3a7e07bd19b813962f4)': {}
 
   '@vue/runtime-core@3.5.29':
     dependencies:

@@ -5,6 +5,7 @@ import Monaco from '@vue/repl/monaco-editor'
 import { theme } from 'antdv-next'
 import { useStore } from './composables/store'
 import { useConsole } from './composables/use-console'
+import previewLoadGuard from './template/preview-load-guard.js?raw'
 
 const loading = ref(true)
 const replRef = ref<InstanceType<typeof Repl>>()
@@ -29,6 +30,7 @@ const previewOptions = {
       // CDN 原始 ESM 产物(bundler-target)引用 process.env.NODE_ENV,需全局垫片
       window.process = { env: { NODE_ENV: 'production' } }
     <\/script>
+    <script>${previewLoadGuard}<\/script>
     <script src="https://cdn.jsdelivr.net/npm/@unocss/runtime"><\/script>
     <script>
       window.__unocss = {
@@ -54,6 +56,23 @@ const previewOptions = {
     <\/script>
     <style>
 html.dark #__preview-loading { background: #141414; }
+#__preview-load-error {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  z-index: 10000;
+  padding: 12px 16px;
+  border: 1px solid #ffccc7;
+  border-radius: 6px;
+  background: #fff2f0;
+  color: #cf1322;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#__preview-load-error p { margin: 4px 0; }
+#__preview-load-error code { display: block; font-size: 12px; word-break: break-all; opacity: .85; }
+html.dark #__preview-load-error { border-color: #58181c; background: #2c1618; color: #ff7875; }
 :root {
 --scrollbar-size: 6px;
 }
@@ -145,6 +164,34 @@ const refreshPreview = () => {
   clearLogs()
   replRef.value?.reload()
 }
+
+// 沙箱依赖从 CDN 加载失败(偶发 4xx/5xx、网络中断)时自动重载一次沙箱:
+// 新文档会重新请求失败的文件,已成功的走 HTTP 缓存,通常一次即可恢复。
+// 间隔内只自动重试一次,之后由沙箱内的守卫脚本显示错误(见 preview-load-guard.js)
+const AUTO_RELOAD_INTERVAL = 30_000
+let lastAutoReload = 0
+useEventListener(globalThis, 'message', (evt: MessageEvent) => {
+  if (
+    evt.origin !== location.origin ||
+    evt.data?.action !== 'playground:load-error'
+  )
+    return
+  const source = evt.source as Window | null
+  const fromSandbox = [
+    ...document.querySelectorAll<HTMLIFrameElement>('.vue-repl iframe'),
+  ].some((iframe) => iframe.contentWindow === source)
+  if (!source || !fromSandbox) return
+
+  const retrying = Date.now() - lastAutoReload > AUTO_RELOAD_INTERVAL
+  source.postMessage(
+    { action: 'playground:load-error-reply', retrying },
+    location.origin,
+  )
+  if (retrying) {
+    lastAutoReload = Date.now()
+    refreshPreview()
+  }
+})
 
 watch(autoSave, setAutoSaveState)
 </script>
