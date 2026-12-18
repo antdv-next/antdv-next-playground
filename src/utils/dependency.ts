@@ -386,8 +386,8 @@ export const resolveAntdvDeps = async (antdvVersion: string) => {
  */
 const X_SUBPACKAGE_FALLBACKS = {
   '@antdv-next/x-sdk': '0.0.5',
-  '@antdv-next/x-pro': '0.0.2',
-  '@antdv-next/x-markdown': '0.3.1',
+  '@antdv-next/x-pro': '0.0.3',
+  '@antdv-next/x-markdown': '0.3.2',
   '@antdv-next/x-card': '0.0.1',
 } as const
 
@@ -423,7 +423,12 @@ const X_MARKDOWN_DEP_PATHS: Record<string, readonly string[]> = {
   dompurify: ['/dist/purify.es.mjs'],
   marked: ['/lib/marked.esm.js'],
   katex: ['/dist/katex.mjs', '/dist/katex.min.css'],
+  // 0.3.2 起 Parser 裸导入 linkify-it
+  'linkify-it': ['/build/index.mjs'],
 }
+
+/** linkify-it 的唯一依赖 uc.micro,同样是 external 裸导入,版本随 linkify-it 解析。 */
+const UC_MICRO_PATHS = ['/build/index.mjs'] as const
 
 /** 当前 CDN 上该版本的所有产物都存在时才采用,避免 latest 升级换布局后 404。 */
 const packageFilesAvailable = (
@@ -439,7 +444,7 @@ const packageFilesAvailable = (
  * 解析 @antdv-next/x 指定版本的直接依赖(mermaid / prosemirror-* / shiki),
  * 并从 shiki 版本推导 @shikijs/themes、@shikijs/langs 的同版本数据包。
  * 同时解析 X 子包的 npm latest 版本,以及 x-markdown 的运行时依赖
- * (marked / dompurify / katex),避免子包升级后这里的版本漂移。
+ * (marked / dompurify / katex / linkify-it),避免子包升级后这里的版本漂移。
  * 版本解析成功后还要在当前 CDN 上探测产物路径,失败则保留快照版本。
  */
 export const resolveXDeps = async (xVersion: string) => {
@@ -482,7 +487,7 @@ export const resolveXDeps = async (xVersion: string) => {
     }),
   )
   Object.assign(resolved, Object.fromEntries(subpackages))
-  // x-markdown 的依赖(0.3.x 起 marked 为 ^16.2.1)跟随其实际版本解析
+  // x-markdown 的依赖(0.3.2 起 marked 为 ^18.4.0,并新增 linkify-it)跟随其实际版本解析
   const markdownDeps = await resolvePackageDeps(
     '@antdv-next/x-markdown',
     resolved['@antdv-next/x-markdown'],
@@ -496,6 +501,19 @@ export const resolveXDeps = async (xVersion: string) => {
       }
     }),
   )
+  if (resolved['linkify-it']) {
+    const linkifyDeps = await resolvePackageDeps(
+      'linkify-it',
+      resolved['linkify-it'],
+    )
+    const ucMicro = linkifyDeps['uc.micro']
+    if (
+      ucMicro &&
+      (await packageFilesAvailable('uc.micro', ucMicro, UC_MICRO_PATHS))
+    ) {
+      resolved['uc.micro'] = ucMicro
+    }
+  }
   X_DEPS_CACHE.set(cacheKey, resolved)
   return resolved
 }
@@ -574,6 +592,17 @@ const addExtraTier2Imports = (
   imports['@v-c/picker/locale/zh_CN.js'] = pickerLocale('zh_CN', '.js')
 }
 
+const CRONER_VERSION = '10.0.1'
+const CRONSTRUE_VERSION = '3.70.0'
+/** @antdv-next/pro 裸导入的 antdv-next 内部模块(相对 antdv-next 包根,无扩展名)。 */
+const PRO_ANTDV_INTERNALS = [
+  'config-provider/DisabledContext',
+  'dist/_util/copy',
+  'dist/_util/tools',
+  'dist/_util/warning',
+  'dist/form/context',
+] as const
+
 /**
  * pro / x / extra_packages 条目(两模式共用)。
  * x 改用 dist 模块构建:内部以裸导入引用 antdv-next / @antdv-next/cssinjs 等,
@@ -587,6 +616,9 @@ const applyProXImports = (
   { antdvNext, pro, x }: Partial<Versions>,
   xdeps: Record<string, string>,
 ) => {
+  const shikiVer = xdeps.shiki ?? '3.13.0'
+  const shikiThemesVer = xdeps['@shikijs/themes'] ?? shikiVer
+  const shikiLangsVer = xdeps['@shikijs/langs'] ?? shikiVer
   if (pro) {
     Object.assign(imports, {
       '@antdv-next/pro': genCdnLink('@antdv-next/pro', pro, '/dist/index.js'),
@@ -595,6 +627,29 @@ const applyProXImports = (
         pro,
         '/dist/scrollbar/index.js',
       ),
+      // 1.1.0 起 Cron 组件(入口静态导入)依赖 croner / cronstrue。
+      // croner 是原生 ESM;cronstrue 及其 locales/*.js 是 UMD,走 esm.sh 转换。
+      // pro 精确锁定 croner,cronstrue 为 ^3,版本较稳定,这里直接固定。
+      croner: genCdnLink('croner', CRONER_VERSION, '/dist/croner.js'),
+      cronstrue: `${ESM_SH}/cronstrue@${CRONSTRUE_VERSION}`,
+      'cronstrue/': `${ESM_SH}/cronstrue@${CRONSTRUE_VERSION}/`,
+      // 1.1.0 起直接裸导入 antdv-next 内部模块,需与 antdv-next 同版本同实例
+      ...Object.fromEntries(
+        PRO_ANTDV_INTERNALS.map((path) => [
+          `antdv-next/${path}`,
+          genCdnLink(
+            'antdv-next',
+            antdvNext,
+            `/dist/${path.replace(/^dist\//, '')}.js`,
+          ),
+        ]),
+      ),
+      // Code 组件懒加载 shiki(可选 peer):核心走 esm.sh,语言/主题直指 @shikijs 数据包。
+      // 开启 X 时下面的 x 分支会用同一版本覆盖 shiki/core 等 key
+      'shiki/core': `${ESM_SH}/shiki@${shikiVer}/core`,
+      'shiki/engine/javascript': `${ESM_SH}/shiki@${shikiVer}/engine/javascript`,
+      'shiki/langs/': genCdnLink('@shikijs/langs', shikiLangsVer, '/dist/'),
+      'shiki/themes/': genCdnLink('@shikijs/themes', shikiThemesVer, '/dist/'),
     })
   }
   if (x) {
@@ -606,9 +661,6 @@ const applyProXImports = (
         genCdnLink('@antdv-next/x-markdown', xMarkdownVer, `/themes/${file}`),
       )
     const katexVer = xdeps.katex ?? '0.16.25'
-    const shikiVer = xdeps.shiki ?? '3.13.0'
-    const shikiThemesVer = xdeps['@shikijs/themes'] ?? shikiVer
-    const shikiLangsVer = xdeps['@shikijs/langs'] ?? shikiVer
     Object.assign(imports, {
       '@antdv-next/x': genCdnLink('@antdv-next/x', x, '/dist/index.js'),
       // x 的 theme/useToken 直接复用 antdv-next 内部模块(同源共享 context)
@@ -674,13 +726,23 @@ const applyProXImports = (
       // x-markdown 的外部依赖(external 未打包,需 import map 解析;均用各自 ESM 构建)
       dompurify: genCdnLink(
         'dompurify',
-        xdeps.dompurify ?? '3.1.0',
+        xdeps.dompurify ?? '3.5.1',
         '/dist/purify.es.mjs',
       ),
       marked: genCdnLink(
         'marked',
-        xdeps.marked ?? '16.2.1',
+        xdeps.marked ?? '18.4.2',
         '/lib/marked.esm.js',
+      ),
+      'linkify-it': genCdnLink(
+        'linkify-it',
+        xdeps['linkify-it'] ?? '6.1.2',
+        '/build/index.mjs',
+      ),
+      'uc.micro': genCdnLink(
+        'uc.micro',
+        xdeps['uc.micro'] ?? '3.0.0',
+        '/build/index.mjs',
       ),
       katex: genCdnLink('katex', katexVer, '/dist/katex.mjs'),
       // Latex 插件的裸 css import:浏览器无法 ESM 加载 css,
