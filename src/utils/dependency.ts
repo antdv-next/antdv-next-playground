@@ -592,6 +592,19 @@ const addExtraTier2Imports = (
   imports['@v-c/picker/locale/zh_CN.js'] = pickerLocale('zh_CN', '.js')
 }
 
+/** @antdv-next/pro 的 exports 子路径(均指向 dist/<sub>/index.js)。 */
+const PRO_SUBPATHS = [
+  'scrollbar',
+  'category-search',
+  'code',
+  'code/shiki',
+  'comment',
+  'cron',
+  'heatmap',
+  'highlight',
+  'input-tag',
+  'locale',
+] as const
 const CRONER_VERSION = '10.0.1'
 const CRONSTRUE_VERSION = '3.70.0'
 /** @antdv-next/pro 裸导入的 antdv-next 内部模块(相对 antdv-next 包根,无扩展名)。 */
@@ -622,10 +635,19 @@ const applyProXImports = (
   if (pro) {
     Object.assign(imports, {
       '@antdv-next/pro': genCdnLink('@antdv-next/pro', pro, '/dist/index.js'),
-      '@antdv-next/pro/scrollbar': genCdnLink(
-        '@antdv-next/pro',
-        pro,
-        '/dist/scrollbar/index.js',
+      // package.json exports 的子路径入口(1.1.0 起新增 code/shiki 等;旧版本没有的不会被导入)
+      ...Object.fromEntries(
+        PRO_SUBPATHS.map((sub) => [
+          `@antdv-next/pro/${sub}`,
+          genCdnLink('@antdv-next/pro', pro, `/dist/${sub}/index.js`),
+        ]),
+      ),
+      // locale/* 无扩展名,与 antdv-next 一样只登记 en_US / zh_CN
+      ...Object.fromEntries(
+        ['en_US', 'zh_CN'].map((name) => [
+          `@antdv-next/pro/locale/${name}`,
+          genCdnLink('@antdv-next/pro', pro, `/dist/locale/${name}.js`),
+        ]),
       ),
       // 1.1.0 起 Cron 组件(入口静态导入)依赖 croner / cronstrue。
       // croner 是原生 ESM;cronstrue 及其 locales/*.js 是 UMD,走 esm.sh 转换。
