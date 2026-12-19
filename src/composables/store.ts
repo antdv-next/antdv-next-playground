@@ -11,7 +11,7 @@ import { IS_DEV } from '@/constants'
 import {
   cdn,
   genCdnLink,
-  genCompilerSfcLink,
+  genCompilerSfcCandidates,
   genImportMap,
   getManagedImportKeys,
   resolveAntdvDeps,
@@ -29,6 +29,8 @@ import welcomeCode from '../template/welcome.vue?raw'
 export interface Initial {
   serializedState?: string
   initialized?: () => void
+  /** 首次加载 compiler-sfc 失败(所有候选 CDN 均不可用) */
+  initFailed?: (error: Error) => void
 }
 export type VersionKey = 'vue' | 'antdvNext' | 'typescript' | 'pro' | 'x'
 export type Versions = Record<VersionKey, string>
@@ -236,9 +238,10 @@ export const useStore = (initial: Initial) => {
   let vueVersionSeq = 0
   store.files[ANTDV_NEXT_FILE].hidden = hideFile
   store.files[MAIN_FILE].hidden = hideFile
-  setVueVersion(versions.vue).then(() => {
-    initial.initialized?.()
-  })
+  setVueVersion(versions.vue).then(
+    () => initial.initialized?.(),
+    (error: Error) => initial.initFailed?.(error),
+  )
 
   watch(
     () => [
@@ -365,8 +368,9 @@ export const useStore = (initial: Initial) => {
     const seq = ++vueVersionSeq
     // compiler-sfc 的 URL 也用精确版本,避免 CDN 对 @latest 混发新旧文件
     const exact = await resolveDistTag('vue', version)
-    const compiler = await import(/* @vite-ignore */ genCompilerSfcLink(exact))
-    if (seq !== vueVersionSeq) return
+    const compiler = await loadCompiler(exact, () => seq !== vueVersionSeq)
+    // 期间又切换过版本,丢弃过期结果
+    if (!compiler || seq !== vueVersionSeq) return
     store.compiler = compiler
     exactVersions.vue = exact
     versions.vue = version
@@ -425,6 +429,19 @@ export const useStore = (initial: Initial) => {
   Object.assign(store, utils)
 
   return store as typeof store & typeof utils
+}
+
+/** 依次尝试各候选地址加载 compiler-sfc;过期时返回 undefined,全部失败时抛错。 */
+async function loadCompiler(version: string, isStale: () => boolean) {
+  for (const url of genCompilerSfcCandidates(version)) {
+    try {
+      return await import(/* @vite-ignore */ url)
+    } catch (error) {
+      if (isStale()) return
+      console.warn(`[playground] Failed to load ${url}`, error)
+    }
+  }
+  throw new Error(`Failed to load the Vue compiler (${version}) from the CDN.`)
 }
 
 function generateAntdvNextCode(

@@ -8,6 +8,7 @@ import { useConsole } from './composables/use-console'
 import previewLoadGuard from './template/preview-load-guard.js?raw'
 
 const loading = ref(true)
+const initError = ref('')
 const replRef = ref<InstanceType<typeof Repl>>()
 const showConsole = useLocalStorage('console-visible', false)
 const consoleHeight = useLocalStorage('console-height', 200)
@@ -57,23 +58,6 @@ const previewOptions = {
     <\/script>
     <style>
 html.dark #__preview-loading { background: #141414; }
-#__preview-load-error {
-  position: fixed;
-  top: 16px;
-  left: 16px;
-  right: 16px;
-  z-index: 10000;
-  padding: 12px 16px;
-  border: 1px solid #ffccc7;
-  border-radius: 6px;
-  background: #fff2f0;
-  color: #cf1322;
-  font-size: 13px;
-  line-height: 1.6;
-}
-#__preview-load-error p { margin: 4px 0; }
-#__preview-load-error code { display: block; font-size: 12px; word-break: break-all; opacity: .85; }
-html.dark #__preview-load-error { border-color: #58181c; background: #2c1618; color: #ff7875; }
 :root {
 --scrollbar-size: 6px;
 }
@@ -133,7 +117,12 @@ const store = useStore({
   initialized: () => {
     loading.value = false
   },
+  initFailed: (error) => {
+    initError.value = error.message
+  },
 })
+
+const reloadPage = () => location.reload()
 
 const handleKeydown = (evt: KeyboardEvent) => {
   if ((evt.ctrlKey || evt.metaKey) && evt.code === 'KeyS') {
@@ -227,7 +216,17 @@ watch(autoSave, setAutoSaveState)
     </div>
     <template v-else>
       <div h-100vh flex items-center justify-center>
-        <a-spin size="large" tip="Loading..." />
+        <a-result
+          v-if="initError"
+          status="error"
+          title="Failed to load the playground"
+          :sub-title="initError"
+        >
+          <template #extra>
+            <a-button type="primary" @click="reloadPage">Reload</a-button>
+          </template>
+        </a-result>
+        <a-spin v-else size="large" tip="Loading..." />
       </div>
     </template>
   </a-config-provider>

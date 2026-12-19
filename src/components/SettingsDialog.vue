@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { message } from 'antdv-next'
 import {
   cdn,
   getSupportedAntdvVersions,
@@ -88,8 +89,14 @@ const toggles: Record<'pro' | 'x', WritableComputedRef<boolean>> = {
 }
 async function setVersion(key: VersionKey, v: string) {
   versions[key].active = `loading...`
-  await props.store.setVersion(key, v)
-  versions[key].active = v
+  try {
+    await props.store.setVersion(key, v)
+    versions[key].active = v
+  } catch (error) {
+    // 加载失败时 store 仍停留在原版本
+    versions[key].active = props.store.versions[key]
+    message.error((error as Error).message)
+  }
 }
 </script>
 
