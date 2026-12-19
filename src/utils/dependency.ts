@@ -133,9 +133,10 @@ export const genCdnLink = (
   pkg: string,
   version: string | undefined,
   path: string,
+  target: Cdn = cdn.value,
 ) => {
   version = version ? `@${version}` : ''
-  switch (cdn.value) {
+  switch (target) {
     case 'jsdelivr':
       return `https://cdn.jsdelivr.net/npm/${pkg}${version}${path}`
     case 'jsdelivr-fastly':
@@ -149,12 +150,26 @@ export const genCdnLink = (
   }
 }
 
-export const genCompilerSfcLink = (version: string) => {
+export const genCompilerSfcLink = (version: string, target?: Cdn) => {
   return genCdnLink(
     '@vue/compiler-sfc',
     version,
     '/dist/compiler-sfc.esm-browser.js',
+    target,
   )
+}
+
+/**
+ * compiler-sfc 的候选地址,依次尝试:当前 CDN → 当前 CDN 重试 → 其他 CDN。
+ * 它由宿主页加载,失败时整个页面都无法初始化,不能只依赖单个 CDN。
+ * 重试地址带 query:部分浏览器会缓存失败的动态 import,同一 URL 不会再次请求。
+ */
+export const genCompilerSfcCandidates = (version: string) => {
+  const current = genCompilerSfcLink(version)
+  const fallbacks = (['jsdelivr', 'jsdelivr-fastly', 'unpkg'] as const)
+    .filter((target) => target !== cdn.value)
+    .map((target) => genCompilerSfcLink(version, target))
+  return [current, `${current}?retry=1`, ...fallbacks]
 }
 
 // @vue/repl 4.7 在 Vue 3.6+ 的预览入口中导入 createVaporApp。

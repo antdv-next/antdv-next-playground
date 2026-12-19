@@ -3,6 +3,25 @@
 // 错误信息为空,且后续脚本不再执行:预览停在空白页,没有任何提示。
 // 此处捕获失败并通知宿主页,由宿主页决定是否自动重建沙箱;不重试时在预览区显示错误。
 ;(() => {
+  const ERROR_STYLE = `
+#__preview-load-error {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  z-index: 10000;
+  padding: 12px 16px;
+  border: 1px solid #ffccc7;
+  border-radius: 6px;
+  background: #fff2f0;
+  color: #cf1322;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#__preview-load-error p { margin: 4px 0; }
+#__preview-load-error code { display: block; font-size: 12px; word-break: break-all; opacity: .85; }
+html.dark #__preview-load-error { border-color: #58181c; background: #2c1618; color: #ff7875; }
+`
   const failed = []
   try {
     new PerformanceObserver((list) => {
@@ -40,6 +59,14 @@
 
   function showError(retrying) {
     document.getElementById('__preview-load-error')?.remove()
+    // 样式必须放在 <head>:@vue/repl 每次运行前会重置 body,
+    // 而 headHTML 中 <div> 之后的 <style> 会被解析进 body,随之丢失
+    if (!document.getElementById('__preview-load-error-style')) {
+      const style = document.createElement('style')
+      style.id = '__preview-load-error-style'
+      style.textContent = ERROR_STYLE
+      document.head.append(style)
+    }
     const box = document.createElement('div')
     box.id = '__preview-load-error'
     const title = document.createElement('strong')
