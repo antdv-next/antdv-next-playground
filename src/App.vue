@@ -31,7 +31,8 @@ const previewOptions = {
       window.process = { env: { NODE_ENV: 'production' } }
     <\/script>
     <script>${previewLoadGuard}<\/script>
-    <script src="https://cdn.jsdelivr.net/npm/@unocss/runtime"><\/script>
+    <!-- 固定版本:jsdelivr 的 @latest 会混发新旧缓存文件 -->
+    <script src="https://cdn.jsdelivr.net/npm/@unocss/runtime@66.14.0"><\/script>
     <script>
       window.__unocss = {
         rules: [],
