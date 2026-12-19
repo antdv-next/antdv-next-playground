@@ -12,7 +12,7 @@
     "repl"
   ],
   "engines": {
-    "node": ">=20.10"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "vite",
@@ -26,38 +26,38 @@
     "verify:imports": "node scripts/gen-static-imports.mjs --check"
   },
   "dependencies": {
-    "@unocss/reset": "^66.5.9",
-    "@vue/repl": "^4.6.2",
-    "@vueuse/core": "^12.8.2",
-    "antdv-next": "^1.1.0",
+    "@unocss/reset": "^66.14.0",
+    "@vue/repl": "^4.7.2",
+    "@vueuse/core": "^15.1.0",
+    "antdv-next": "^1.8.5",
     "luna-console": "^1.3.6",
     "luna-data-grid": "^1.6.5",
     "luna-dom-viewer": "^1.8.4",
     "luna-object-viewer": "^0.3.2",
-    "semver": "^7.7.2",
-    "vue": "^3.5.18"
+    "semver": "^7.8.6",
+    "vue": "^3.5.47"
   },
   "devDependencies": {
     "@iconify-json/ri": "^1.2.5",
     "@sxzz/eslint-config": "^7.8.3",
-    "@sxzz/prettier-config": "^2.3.1",
-    "@types/node": "^22.16.5",
-    "@types/semver": "^7.7.0",
-    "@unocss/eslint-plugin": "^66.6.5",
-    "@unocss/transformer-directives": "^66.5.9",
-    "@vitejs/plugin-vue": "^5.2.4",
-    "@vue/tsconfig": "^0.7.0",
-    "eslint": "^10.0.2",
-    "prettier": "^3.8.1",
+    "@sxzz/prettier-config": "^2.4.0",
+    "@types/node": "^22.20.8",
+    "@types/semver": "^7.8.0",
+    "@unocss/eslint-plugin": "^66.14.0",
+    "@unocss/transformer-directives": "^66.14.0",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/tsconfig": "^0.9.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
     "sass": "^1.89.2",
     "typescript": "^5.8.3",
-    "unocss": "^66.5.9",
-    "unplugin-auto-import": "^19.3.0",
-    "unplugin-vue-components": "^28.8.0",
-    "vite": "^8.0.0-beta.16",
-    "vite-plugin-inspect": "^10.3.0",
+    "unocss": "^66.14.0",
+    "unplugin-auto-import": "^21.1.0",
+    "unplugin-vue-components": "^32.1.0",
+    "vite": "^8.4.4",
+    "vite-plugin-inspect": "^12.1.0",
     "vite-plugin-mkcert": "^1.17.8",
-    "vue-tsc": "^2.2.12"
+    "vue-tsc": "^3.4.3"
   },
   "prettier": "@sxzz/prettier-config"
 }
