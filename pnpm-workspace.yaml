@@ -1,0 +1,2 @@
+patchedDependencies:
+  '@vue/repl@4.7.2': patches/@vue__repl@4.7.2.patch

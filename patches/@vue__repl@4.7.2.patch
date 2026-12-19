@@ -1,0 +1,12 @@
+diff --git a/dist/vue-repl.js b/dist/vue-repl.js
+index b9b14daf85b96afa12131cfcff241eedf657554f..ae188e3966a243d16eec9921ecc4b6fb14d50248 100644
+--- a/dist/vue-repl.js
++++ b/dist/vue-repl.js
+@@ -456,6 +456,7 @@ var Sandbox_default = /* @__PURE__ */ _plugin_vue_export_helper_default(/* @__PU
+ 			});
+ 			sandbox.addEventListener("load", () => {
+ 				proxy.handle_links();
++				stopUpdateWatcher && stopUpdateWatcher();
+ 				stopUpdateWatcher = watchEffect(updatePreview);
+ 				switchPreviewTheme();
+ 			});

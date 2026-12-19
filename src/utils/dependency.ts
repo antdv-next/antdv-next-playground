@@ -3,8 +3,7 @@ import { ESM_PACKAGES, LEAF_PACKAGES, RAW_PACKAGES } from './esm-packages'
 import { ESM_IMPORTS, STATIC_IMPORTS } from './static-imports'
 import type { Versions } from '@/composables/store'
 import type { ImportMap } from '@vue/repl'
-import type { MaybeRef } from '@vueuse/core'
-import type { Ref } from 'vue'
+import type { MaybeRef, Ref } from 'vue'
 
 export interface Dependency {
   pkg?: string
